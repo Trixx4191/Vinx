@@ -1,6 +1,6 @@
 # Image assets
 
-Homepage imagery lives in `public/images/home/`. Replace any file in place to
+Homepage imagery lives  in `public/images/home/`. Replace any file in place to
 change the site — the paths below are the ones `src/app/page.tsx` references.
 
 | File | Used for | Suggested dimensions |
