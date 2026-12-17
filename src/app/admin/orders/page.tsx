@@ -149,6 +149,9 @@ export default async function AdminOrdersPage({
             <div className="flex justify-between gap-4">
               <div className="min-w-0">
                 <p className="font-medium text-soft-800">#{order.id.slice(0, 8)}</p>
+                {order.paymentReviewRequired && (
+                  <p className="mt-1 text-sm font-medium text-vienna-red">Payment review</p>
+                )}
                 <p className="mt-1 truncate text-xs text-soft-400">
                   {order.user.name ?? order.user.email}
                 </p>
@@ -196,6 +199,9 @@ export default async function AdminOrdersPage({
                   >
                     #{order.id.slice(0, 8)}
                   </Link>
+                  {order.paymentReviewRequired && (
+                    <span className="mt-1 block text-sm font-medium text-vienna-red">Payment review</span>
+                  )}
                 </th>
                 <td className="text-soft-500">{order.user.name ?? order.user.email}</td>
                 <td className="tabular-nums text-soft-500">

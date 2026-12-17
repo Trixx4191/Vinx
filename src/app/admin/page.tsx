@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { formatPrice } from "@/types/product";
 import { isAdminRole } from "@/lib/roles";
 import { lowStockWhere } from "@/lib/inventory";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 export default async function AdminHome() {
   // Defense in depth, layer 3: even though middleware already gated this route,
@@ -22,7 +23,7 @@ export default async function AdminHome() {
       prisma.product.count(),
       prisma.productVariant.count({ where: lowStockWhere }),
       prisma.order.aggregate({
-        where: { status: { in: ["PAID", "SHIPPED", "DELIVERED"] } },
+        where: { status: { in: ["PAID", "SHIPPED", "DELIVERED"] }, currency: STORE_CURRENCY },
         _sum: { totalAmount: true }
       }),
       prisma.order.findMany({
@@ -46,7 +47,7 @@ export default async function AdminHome() {
   ];
 
   const totals = [
-    { label: "Revenue", value: formatPrice(revenue._sum.totalAmount ?? 0, "GHS"), href: "/admin/orders" },
+    { label: `Revenue (${STORE_CURRENCY})`, value: formatPrice(revenue._sum.totalAmount ?? 0, STORE_CURRENCY), href: "/admin/orders" },
     { label: "Orders", value: orderCount.toString(), href: "/admin/orders" },
     { label: "Products", value: productCount.toString(), href: "/admin/products" }
   ];

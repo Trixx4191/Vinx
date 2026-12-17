@@ -15,9 +15,11 @@ function LoginForm() {
   const notice =
     reason === "password-changed"
       ? "Password changed. Sign in with the new one."
-      : reason === "signed-out-everywhere"
-        ? "Signed out on every device."
-        : null;
+      : reason === "password-reset"
+        ? "Password reset. Sign in with your new password."
+        : reason === "signed-out-everywhere"
+          ? "Signed out on every device."
+          : null;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -41,6 +43,12 @@ function LoginForm() {
 
       if (res?.error === "2FA_REQUIRED") {
         setNeedsCode(true);
+        setLoading(false);
+        return;
+      }
+
+      if (res?.error === "TOO_MANY_ATTEMPTS") {
+        setError("Too many sign-in attempts. Wait 15 minutes and try again.");
         setLoading(false);
         return;
       }
@@ -106,6 +114,14 @@ function LoginForm() {
               autoComplete="current-password"
               className="input-soft disabled:opacity-40"
             />
+            {!needsCode && (
+              <Link
+                href="/forgot-password"
+                className="type-micro mt-2 inline-block text-[var(--muted)] underline underline-offset-4 transition-opacity hover:opacity-50"
+              >
+                Forgot password?
+              </Link>
+            )}
           </div>
 
           {needsCode && (

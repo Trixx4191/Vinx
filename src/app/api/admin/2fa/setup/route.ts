@@ -10,11 +10,27 @@ import { prisma } from "@/lib/prisma";
 // effect once /api/admin/2fa/verify confirms the admin can actually produce
 // a valid code from it — otherwise someone could lock themselves out with a
 // typo'd authenticator app setup.
+//
+// Refused while 2FA is already on. Setup writes a new secret and sets enabled
+// to false, so allowing it here would be a second, unguarded "disable" button:
+// a hijacked session could strip 2FA without the current code that
+// /api/admin/2fa/disable insists on. Turning it off has to go through there.
 export async function POST() {
   const admin = await requireAdmin();
   if (!admin.authorized) return admin.response;
 
   return withSafeErrors(async () => {
+    const current = await prisma.user.findUnique({
+      where: { id: admin.session.user!.id! },
+      select: { twoFactorEnabled: true }
+    });
+    if (current?.twoFactorEnabled) {
+      return NextResponse.json(
+        { error: "Two-factor authentication is already on. Disable it with a current code first." },
+        { status: 409 }
+      );
+    }
+
     const secret = authenticator.generateSecret();
     const email = admin.session.user!.email!;
 

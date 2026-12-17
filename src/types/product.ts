@@ -1,3 +1,5 @@
+import { STORE_CURRENCY, formatMoney } from "@/lib/currency";
+
 export type ProductVariant = {
   id: string;
   size: string;
@@ -112,8 +114,8 @@ export function isNewArrival(product: Product, now: Date = new Date()): boolean 
   return ageInDays <= NEW_FOR_DAYS;
 }
 
-export function formatPrice(minorUnits: number, currency: string): string {
-  return new Intl.NumberFormat("en-GH", { style: "currency", currency }).format(minorUnits / 100);
+export function formatPrice(minorUnits: number, currency: string = STORE_CURRENCY): string {
+  return formatMoney(minorUnits, currency);
 }
 
 /** True when at least one variant can actually be bought right now. */

@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createOrder } from "@/lib/payments/paypal";
 import { withSafeErrors } from "@/lib/safeErrors";
+import { canStartStorePayment, getCheckoutProviders } from "@/lib/payments/providers";
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -29,6 +30,9 @@ export async function POST(req: NextRequest) {
     }
     if (order.paymentProvider !== "PAYPAL") {
       return NextResponse.json({ error: "Order was not created for PayPal" }, { status: 400 });
+    }
+    if (!canStartStorePayment(order) || !getCheckoutProviders().includes("PAYPAL")) {
+      return NextResponse.json({ error: "This order cannot be paid. Please start a new USD checkout." }, { status: 409 });
     }
 
     const returnUrl = `${process.env.NEXTAUTH_URL}/api/payments/paypal/callback?orderId=${order.id}`;

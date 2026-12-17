@@ -4,6 +4,7 @@ import { requireSuperAdmin, logAdminAction } from "@/lib/requireAdmin";
 import { withSafeErrors } from "@/lib/safeErrors";
 import { vipGrantSchema } from "@/lib/validation";
 import { applyPaidPeriod } from "@/lib/vip";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 /**
  * Give a customer VIP time for free — for someone the brand is gifting it to,
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
             userId: user.id,
             plan: "COMP",
             amount: 0,
-            currency: "GHS",
+            currency: STORE_CURRENCY,
             periodDays: days,
             status: "PAID",
             paidAt: new Date(),

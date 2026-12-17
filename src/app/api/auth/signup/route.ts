@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { signupSchema } from "@/lib/validation";
 import { rateLimit } from "@/lib/rateLimit";
+import { clientIpKey } from "@/lib/clientIp";
 import { withSafeErrors } from "@/lib/safeErrors";
 
 // bcrypt cost factor 12: a deliberate slow hash. Higher costs make
@@ -12,7 +13,7 @@ const BCRYPT_ROUNDS = 12;
 export async function POST(req: NextRequest) {
   return withSafeErrors(async () => {
     // Rate limit by IP to slow down automated account-creation abuse.
-    const ip = req.headers.get("x-forwarded-for") ?? "unknown";
+    const ip = clientIpKey((name) => req.headers.get(name));
     const { ok } = await rateLimit(`signup:${ip}`, 5, 60_000); // 5 signups per minute per IP
     if (!ok) {
       return NextResponse.json({ error: "Too many requests. Try again shortly." }, { status: 429 });

@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
       try {
         const verified = await verifyTransaction(reference);
         if (verified.status === "success") {
-          await markVipPaid(vipPurchaseId, verified.reference, verified.amount, verified.currency);
+          await markVipPaid(vipPurchaseId, verified.reference, verified.amount, verified.currency, "PAYSTACK");
         }
       } catch (err) {
         console.error("[paystack webhook] VIP re-verify failed", err);
@@ -96,8 +96,8 @@ export async function POST(req: NextRequest) {
  */
 async function applyProcessedRefund(reference: string) {
   const [purchase, order] = await Promise.all([
-    prisma.vipPurchase.findUnique({ where: { paymentRef: reference }, select: { id: true } }),
-    prisma.order.findFirst({ where: { paymentRef: reference }, select: { id: true } })
+    prisma.vipPurchase.findFirst({ where: { paymentRef: reference, paymentProvider: "PAYSTACK" }, select: { id: true } }),
+    prisma.order.findFirst({ where: { paymentRef: reference, paymentProvider: "PAYSTACK" }, select: { id: true } })
   ]);
   // Not ours (another integration on the same Paystack account) — nothing to do.
   if (!purchase && !order) return;

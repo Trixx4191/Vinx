@@ -274,3 +274,60 @@ ${rows
 
   return { subject, html, text };
 }
+
+export type PasswordResetData = {
+  customerName: string | null;
+  resetUrl: string;
+  expiresInMinutes: number;
+  siteUrl: string;
+};
+
+/**
+ * "Reset your password." The link is the only copy of the token anywhere, so
+ * the email says plainly how long it lasts and what to do if it was not them.
+ */
+export function passwordResetEmail(data: PasswordResetData): EmailMessage {
+  const greeting = data.customerName ? `Hello ${data.customerName},` : "Hello,";
+  const lasts = `This link works once and expires in ${data.expiresInMinutes} minutes.`;
+  const notYou = "If you did not ask for this, ignore this email — your password stays as it is.";
+
+  const html = shell(`
+<h1 style="margin:0 0 16px;font-size:22px;font-weight:400;">Reset your password</h1>
+<p style="margin:0 0 8px;font-size:14px;color:#4a453f;">${escapeHtml(greeting)}</p>
+<p style="margin:0 0 28px;font-size:14px;color:#4a453f;">Someone asked to reset the password for your Vinx account. ${escapeHtml(lasts)}</p>
+${button(data.resetUrl, "Choose a new password")}
+<p style="margin:28px 0 0;font-size:12px;color:#79736c;">${escapeHtml(notYou)}</p>
+`);
+
+  const text = ["Reset your password", "", greeting, `Someone asked to reset the password for your Vinx account. ${lasts}`, "", data.resetUrl, "", notYou].join("\n");
+
+  return { subject: "Reset your Vinx password", html, text };
+}
+
+export type PasswordChangedData = {
+  customerName: string | null;
+  siteUrl: string;
+};
+
+/**
+ * "Your password was changed." The owner's only warning if someone else did
+ * it — sent for resets and for changes made from account settings alike.
+ */
+export function passwordChangedEmail(data: PasswordChangedData): EmailMessage {
+  const greeting = data.customerName ? `Hello ${data.customerName},` : "Hello,";
+  const body = "The password for your Vinx account was just changed, and every device was signed out.";
+  const notYou = "If this was not you, reset your password now and contact us.";
+  const link = `${data.siteUrl}/forgot-password`;
+
+  const html = shell(`
+<h1 style="margin:0 0 16px;font-size:22px;font-weight:400;">Your password was changed</h1>
+<p style="margin:0 0 8px;font-size:14px;color:#4a453f;">${escapeHtml(greeting)}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#4a453f;">${escapeHtml(body)}</p>
+<p style="margin:0 0 28px;font-size:14px;color:#4a453f;">${escapeHtml(notYou)}</p>
+${button(link, "Reset password")}
+`);
+
+  const text = ["Your password was changed", "", greeting, body, notYou, "", link].join("\n");
+
+  return { subject: "Your Vinx password was changed", html, text };
+}

@@ -6,6 +6,7 @@ import { isAdminRole, isSuperAdminRole } from "@/lib/roles";
 import { readSettings } from "@/lib/siteSettings";
 import { planPrice } from "@/lib/vip";
 import { formatPrice } from "@/types/product";
+import { STORE_CURRENCY } from "@/lib/currency";
 import VipPricing from "./VipPricing";
 import { GrantVip, RefundButton } from "./VipActions";
 
@@ -29,7 +30,7 @@ export default async function AdminVipPage() {
       take: 15,
       include: { user: { select: { email: true, name: true } } }
     }),
-    prisma.vipPurchase.aggregate({ where: { status: "PAID" }, _sum: { amount: true } })
+    prisma.vipPurchase.aggregate({ where: { status: "PAID", currency: STORE_CURRENCY }, _sum: { amount: true } })
   ]);
 
   return (
@@ -48,8 +49,8 @@ export default async function AdminVipPage() {
           <p className="type-d3 mt-3 tabular-nums text-soft-800">{activeMembers}</p>
         </div>
         <div className="admin-panel">
-          <p className="text-xs text-soft-400">VIP revenue, all time</p>
-          <p className="type-d3 mt-3 tabular-nums text-soft-800">{formatPrice(revenue._sum.amount ?? 0, "GHS")}</p>
+          <p className="text-xs text-soft-400">VIP revenue, all time ({STORE_CURRENCY})</p>
+          <p className="type-d3 mt-3 tabular-nums text-soft-800">{formatPrice(revenue._sum.amount ?? 0, STORE_CURRENCY)}</p>
         </div>
       </div>
 
@@ -61,7 +62,8 @@ export default async function AdminVipPage() {
         <p className="admin-kicker">Recent payments</p>
         {canManage && (
           <p className="mt-2 text-xs text-soft-400">
-            To refund: refund the payment in Paystack. With the Paystack webhook set up it is marked here by itself once Paystack finishes; otherwise press Refunded.
+            Refund the payment through its payment provider first, then press Refunded to update VIP access.
+            Legacy Paystack payments update automatically when their refund webhook is configured.
           </p>
         )}
         <div className="mt-4 divide-y divide-soft-200">
@@ -78,6 +80,7 @@ export default async function AdminVipPage() {
                   {purchase.status === "REFUNDED"
                     ? purchase.plan === "COMP" ? " · ended" : " · refunded"
                     : ` · until ${purchase.periodEnd?.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) ?? ""}`}
+                  {purchase.plan !== "COMP" && ` · ${purchase.paymentProvider === "WORLDPAY" ? "Worldpay" : purchase.paymentProvider === "PAYSTACK" ? "Paystack" : purchase.paymentProvider}`}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-4">
@@ -85,7 +88,7 @@ export default async function AdminVipPage() {
                   {purchase.plan === "COMP" ? "Free" : formatPrice(purchase.amount, purchase.currency)}
                 </p>
                 {canManage && purchase.status === "PAID" && (
-                  <RefundButton purchaseId={purchase.id} comp={purchase.plan === "COMP"} />
+                  <RefundButton purchaseId={purchase.id} comp={purchase.plan === "COMP"} provider={purchase.paymentProvider} />
                 )}
               </div>
             </div>

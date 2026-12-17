@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { releaseState } from "@/lib/release";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const product = await prisma.product.findUnique({
-    where: { slug, isPublished: true },
+    where: { slug, isPublished: true, currency: STORE_CURRENCY },
     include: {
       category: { select: { name: true, slug: true } },
       variants: {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin, logAdminAction } from "@/lib/requireAdmin";
 import { adminOrderUpdateSchema } from "@/lib/validation";
@@ -44,15 +45,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     const { status, carrier, trackingNumber, trackingUrl, estimatedDelivery, note } = parsed.data;
 
+    if (existing.paymentReviewRequired && status && status !== existing.status && status !== "PAID" && status !== "REFUNDED") {
+      return NextResponse.json({ error: "Reconcile this payment and inventory first, then mark the order Paid or Refunded to resolve its payment review." }, { status: 409 });
+    }
+
     // Admins can move an order's status and attach tracking info, but this
     // never touches price, items, or payment fields — those stay locked to
     // what checkout and payment verification set, even for admins, since
     // an admin account being compromised shouldn't be a path to altering a
     // charge that already happened.
     const order = await prisma.order.update({
-      where: { id },
+      // The review guard and write must agree even when a settlement arrives
+      // during this request. Prisma applies this predicate and history together.
+      where: { id, status: existing.status, paymentReviewRequired: existing.paymentReviewRequired },
       data: {
         ...(status ? { status } : {}),
+        // Resolving a late captured payment is an explicit admin action:
+        // first reconcile stock/payment externally, then mark Paid or Refunded.
+        ...(existing.paymentReviewRequired && (status === "PAID" || status === "REFUNDED")
+          ? { paymentReviewRequired: false }
+          : {}),
         ...(carrier !== undefined ? { carrier: carrier || null } : {}),
         ...(trackingNumber !== undefined ? { trackingNumber: trackingNumber || null } : {}),
         ...(trackingUrl !== undefined ? { trackingUrl: trackingUrl || null } : {}),
@@ -64,7 +76,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           : {})
       },
       include: { statusHistory: true }
+    }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") return null;
+      throw error;
     });
+    if (!order) {
+      return NextResponse.json({ error: "This order changed while you were editing it. Reload and review its payment status before saving." }, { status: 409 });
+    }
 
     await logAdminAction(admin.session.user!.id!, "order.update", "Order", order.id, {
       status,

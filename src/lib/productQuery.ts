@@ -1,4 +1,5 @@
 import { visibleReleaseWhere } from "@/lib/release";
+import { STORE_CURRENCY } from "@/lib/currency";
 /**
  * Translate URL search params into a catalog query.
  *
@@ -67,6 +68,7 @@ export function parseCatalogParams(params: CatalogParams): ParsedCatalogQuery {
 export function catalogWhere(query: ParsedCatalogQuery, now: Date = new Date()) {
   const where: Record<string, unknown> = {
     isPublished: true,
+    currency: STORE_CURRENCY,
     // Drops that have not opened to anyone yet are never listed. An `AND`,
     // not a second `OR`, because the search below already owns `OR`.
     AND: [visibleReleaseWhere(now)]

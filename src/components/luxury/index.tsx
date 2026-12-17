@@ -3,7 +3,7 @@
  *
  * These are presentation-only building blocks — layout, type, controls. They
  * deliberately do NOT include a ProductCard: that one needs the real `Product`
- * shape (front/back images, variants, GHS pricing via `formatPrice`) and lives
+ * shape (front/back images, variants, prices via `formatPrice`) and lives
  * in `src/components/ProductCard.tsx` so there is exactly one definition of
  * what a product tile is.
  *
@@ -15,6 +15,7 @@
 import React from "react";
 import Image from "next/image";
 import type { MediaSlot } from "@/types/product";
+import { formatMoney } from "@/lib/currency";
 
 // ---------------------------------------------------------------------------
 // Button
@@ -242,8 +243,8 @@ export function StatusPill({ status, label }: { status: string; label?: string }
 
 /**
  * Money. Takes minor units plus an ISO currency code and formats through Intl,
- * matching `formatPrice` in types/product — no hardcoded currency symbols, so
- * GHS renders correctly rather than as a dollar amount.
+ * matching `formatPrice` in types/product. Historical records keep their
+ * stored currency when they are displayed.
  */
 export function Price({
   amount,
@@ -256,8 +257,7 @@ export function Price({
   compareAt?: number;
   className?: string;
 }) {
-  const format = (minorUnits: number) =>
-    new Intl.NumberFormat("en-GH", { style: "currency", currency }).format(minorUnits / 100);
+  const format = (minorUnits: number) => formatMoney(minorUnits, currency);
 
   return (
     <span className={`inline-flex items-baseline gap-2 ${className}`}>

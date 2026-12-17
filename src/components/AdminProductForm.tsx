@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import ImageUploadField from "@/components/ImageUploadField";
 import { swatchColour } from "@/lib/swatch";
+import { STORE_CURRENCY, formatMoney } from "@/lib/currency";
 
 type VariantRow = { size: string; color: string; colorHex?: string; sku: string; quantity: number };
 type ModelShotRow = { modelId: string; imageUrl: string };
 export type ModelOption = { id: string; name: string; gender: string; heightCm: number | null; wearingSize: string | null; referenceImageUrl: string | null; isActive: boolean };
-type ProductFormData = { id?: string; name: string; description: string; material: string; price: number; categorySlug: string; frontImageUrl: string; backImageUrl: string; hoverVideoUrl?: string; galleryImages: string[]; modelShots: ModelShotRow[]; isPublished: boolean; variants: VariantRow[]; releaseAt?: string; earlyAccessAt?: string };
+type ProductFormData = { id?: string; name: string; description: string; material: string; price: number; currency?: string; categorySlug: string; frontImageUrl: string; backImageUrl: string; hoverVideoUrl?: string; galleryImages: string[]; modelShots: ModelShotRow[]; isPublished: boolean; variants: VariantRow[]; releaseAt?: string; earlyAccessAt?: string };
 
 // Matches the cap in createProductSchema, so the form can't offer a slot the
 // API would reject.
@@ -29,7 +30,8 @@ export default function AdminProductForm({ initial, models = [] }: { initial?: P
       earlyAccessAt: current.earlyAccessAt?.includes("Z") ? toLocalInput(current.earlyAccessAt) : current.earlyAccessAt
     }));
   }, []);
-  const [priceText, setPriceText] = useState(initial ? (initial.price / 100).toFixed(2) : "");
+  const needsUsdPrice = Boolean(initial && initial.currency !== STORE_CURRENCY);
+  const [priceText, setPriceText] = useState(initial && !needsUsdPrice ? (initial.price / 100).toFixed(2) : "");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -90,11 +92,12 @@ export default function AdminProductForm({ initial, models = [] }: { initial?: P
     event.preventDefault(); setError(null); setSaved(false);
     if (!form.frontImageUrl || !form.backImageUrl) { setError("Upload both product images before saving."); return; }
     if (form.variants.length === 0 || form.variants.some((variant) => !variant.size || !variant.color || !variant.sku)) { setError("Complete every variant row before saving."); return; }
+    if (!priceText.trim() || !Number.isFinite(Number(priceText)) || Number(priceText) < 0.01) { setError("Enter a price in USD before saving."); return; }
     setLoading(true);
     const payload = {
       ...form,
       price: Math.round(Number(priceText) * 100),
-      currency: "GHS",
+      currency: STORE_CURRENCY,
       // <input type="datetime-local"> gives a wall-clock time with no zone.
       // Converting here, in the admin's browser, turns it into the instant they
       // meant — the server would otherwise have to guess which timezone "12:00"
@@ -110,7 +113,16 @@ export default function AdminProductForm({ initial, models = [] }: { initial?: P
 
   return <form onSubmit={submit} className="space-y-6">
     <section className="admin-panel p-5 sm:p-7"><p className="admin-kicker">01 / Basic information</p><div className="mt-5 space-y-4"><label className="block"><span className="field-label">Product name</span><input value={form.name} onChange={(event) => setField("name", event.target.value)} required className="input-soft" /></label><label className="block"><span className="field-label">Description</span><textarea value={form.description} onChange={(event) => setField("description", event.target.value)} required rows={4} className="input-soft" /></label><label className="block"><span className="field-label">Material</span><input value={form.material} onChange={(event) => setField("material", event.target.value)} required className="input-soft" /></label></div></section>
-    <section className="admin-panel p-5 sm:p-7"><p className="admin-kicker">02 / Pricing and category</p><div className="mt-5 grid gap-4 sm:grid-cols-2"><label className="block"><span className="field-label">Price (GHS)</span><input type="number" min="0.01" step="0.01" value={priceText} onChange={(event) => setPriceText(event.target.value)} required className="input-soft" /></label><label className="block"><span className="field-label">Category slug</span><input value={form.categorySlug} onChange={(event) => setField("categorySlug", event.target.value)} placeholder="t-shirts" required className="input-soft" /></label></div><label className="mt-5 flex items-center gap-3 text-sm text-soft-600"><input type="checkbox" checked={form.isPublished} onChange={(event) => setField("isPublished", event.target.checked)} className="accent-soft-700" /> Published on the storefront</label></section>
+    <section className="admin-panel p-5 sm:p-7">
+      <p className="admin-kicker">02 / Pricing and category</p>
+      {needsUsdPrice && initial && (
+        <p className="mt-4 border-l-2 border-vienna-red pl-3 text-sm leading-relaxed text-soft-600">
+          Current price: {initial.currency ? formatMoney(initial.price, initial.currency) : "currency not recorded"}.
+          Enter a new USD price to publish this product in the dollar storefront. The old price is not converted automatically.
+        </p>
+      )}
+      <div className="mt-5 grid gap-4 sm:grid-cols-2"><label className="block"><span className="field-label">Price ({STORE_CURRENCY})</span><input type="number" min="0.01" step="0.01" value={priceText} onChange={(event) => setPriceText(event.target.value)} required className="input-soft" /></label><label className="block"><span className="field-label">Category slug</span><input value={form.categorySlug} onChange={(event) => setField("categorySlug", event.target.value)} placeholder="t-shirts" required className="input-soft" /></label></div><label className="mt-5 flex items-center gap-3 text-sm text-soft-600"><input type="checkbox" checked={form.isPublished} onChange={(event) => setField("isPublished", event.target.checked)} className="accent-soft-700" /> Published on the storefront</label>
+    </section>
     <section className="admin-panel p-5 sm:p-7">
       <p className="admin-kicker">03 / Media</p>
       <p className="mt-2 text-sm text-soft-500">Front and back are required. The video and detail shots are optional.</p>

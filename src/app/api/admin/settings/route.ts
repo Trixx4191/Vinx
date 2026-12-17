@@ -26,6 +26,8 @@ export async function PUT(req: NextRequest) {
       [string, string]
     >;
 
+    // Price values and their USD marker commit together; a hero-only save
+    // cannot relabel legacy membership prices.
     await prisma.$transaction(
       entries.map(([key, value]) =>
         value === ""

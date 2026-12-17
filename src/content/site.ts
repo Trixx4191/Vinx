@@ -1,3 +1,5 @@
+import { STORE_CURRENCY, formatMoney } from "@/lib/currency";
+
 /**
  * Everything on the storefront that is a fact about your business rather than a
  * piece of design.
@@ -26,7 +28,7 @@ export const SITE = {
   /** Where you are. Shown in the footer and the mobile menu. */
   city: "Accra",
   country: "Ghana",
-  currency: "GHS",
+  currency: STORE_CURRENCY,
 
   /** Reachable by a customer. Both are printed on the contact page. */
   email: "hello@vinx.example",
@@ -47,7 +49,7 @@ export const SITE = {
 
   /** Delivery. Free-text so you can phrase these however you actually work. */
   delivery: {
-    /** Threshold in minor units (pesewas), to match how money is stored. */
+    /** Threshold in USD cents, to match how money is stored. */
     freeOverMinorUnits: 40000,
     accra: "1–2 working days",
     ghana: "2–4 working days",
@@ -62,7 +64,7 @@ export const SITE = {
   },
 
   /** Payment methods actually enabled on your account, in display order. */
-  payments: ["Mobile money", "Visa", "Mastercard", "PayPal"]
+  payments: ["Visa", "Mastercard", "PayPal"]
 } as const;
 
 /**
@@ -74,6 +76,5 @@ export const SITE = {
  * integer and only ever formatted at the edge.
  */
 export function freeDeliveryLabel(): string {
-  const major = SITE.delivery.freeOverMinorUnits / 100;
-  return `${SITE.currency} ${major.toLocaleString("en-GH")}`;
+  return formatMoney(SITE.delivery.freeOverMinorUnits, SITE.currency);
 }

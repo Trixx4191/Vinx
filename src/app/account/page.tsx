@@ -9,6 +9,8 @@ import { shortStatusLabel, needsAttention } from "@/lib/orderStatus";
 import AccountSettings, { ProfileHeader, VipPanel } from "./AccountSettings";
 import { readSettings } from "@/lib/siteSettings";
 import { isVipActive, planPrice } from "@/lib/vip";
+import { STORE_CURRENCY } from "@/lib/currency";
+import { getWorldpaySupportedCurrencies } from "@/lib/payments/worldpay";
 
 export const metadata: Metadata = { title: "Account" };
 export const dynamic = "force-dynamic";
@@ -45,6 +47,7 @@ export default async function AccountPage({
         select: {
           id: true,
           status: true,
+          paymentReviewRequired: true,
           totalAmount: true,
           currency: true,
           createdAt: true,
@@ -59,6 +62,7 @@ export default async function AccountPage({
   const address = user.addresses[0];
   const [settings, { vip: vipOutcome }] = await Promise.all([readSettings(), searchParams]);
   const vipActive = isVipActive(user.vipUntil);
+  const vipPaymentsAvailable = getWorldpaySupportedCurrencies().includes(STORE_CURRENCY);
 
   return (
     <div className="mx-auto max-w-md space-y-20 pb-10 pt-12">
@@ -93,10 +97,10 @@ export default async function AccountPage({
                       </span>
                       <span
                         className={`type-micro mt-1 block ${
-                          needsAttention(order.status) ? "text-[var(--error)]" : "text-[var(--muted)]"
+                          order.paymentReviewRequired || needsAttention(order.status) ? "text-[var(--error)]" : "text-[var(--muted)]"
                         }`}
                       >
-                        {shortStatusLabel(order.status)}
+                        {order.paymentReviewRequired ? "Payment review" : shortStatusLabel(order.status)}
                         {order.trackingNumber && " · Track"}
                       </span>
                     </span>
@@ -122,11 +126,14 @@ export default async function AccountPage({
         active={vipActive}
         vipUntil={user.vipUntil?.toISOString() ?? null}
         dropEmails={user.vipDropEmails}
-        prices={{ MONTH: planPrice(settings, "MONTH"), YEAR: planPrice(settings, "YEAR") }}
+        prices={{
+          MONTH: vipPaymentsAvailable ? planPrice(settings, "MONTH") : null,
+          YEAR: vipPaymentsAvailable ? planPrice(settings, "YEAR") : null
+        }}
         // Only the four values the callback sets are passed on; anything else
         // in the URL is ignored rather than echoed.
         outcome={
-          vipOutcome === "welcome" || vipOutcome === "pending" || vipOutcome === "failed" || vipOutcome === "problem"
+          vipOutcome === "welcome" && !vipActive ? "pending" : vipOutcome === "welcome" || vipOutcome === "pending" || vipOutcome === "failed" || vipOutcome === "problem"
             ? vipOutcome
             : null
         }

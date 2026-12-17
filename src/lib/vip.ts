@@ -1,19 +1,9 @@
+import { STORE_CURRENCY } from "@/lib/currency";
+
 /**
- * VIP membership: a paid, time-bound pass to early access on drops.
- *
- * WHY PAID-THROUGH AND NOT AUTO-RENEWING
- *
- * Automatic renewal means charging a saved payment method every period. Cards
- * can be charged that way; mobile money cannot — every MoMo debit needs the
- * customer to approve it on their phone. In Ghana that is most customers, so an
- * auto-renewing subscription would be card-only and would quietly exclude them.
- *
- * Instead a member buys a period, their membership runs until a date, and
- * buying again extends it. It works with every Paystack channel, nothing is
- * ever charged without the customer present, there is no failed-renewal state
- * to handle, and nothing to cancel — it simply lapses. Automatic card renewal
- * can be layered on later: a renewal is just another paid period through the
- * same `applyPaidPeriod`.
+ * VIP is a paid pass to early access, bought one period at a time.
+ * Renewing extends the current paid-through date. Customers approve each
+ * purchase; there are no automatic charges or renewal cancellations.
  */
 
 export const VIP_PLANS = {
@@ -67,10 +57,13 @@ export function applyPaidPeriod(
  * never falls back to a price nobody chose.
  */
 export function planPrice(settings: Partial<Record<string, string>>, plan: VipPlan): number | null {
+  // Old settings contain GHS amounts. Only an explicit USD repricing or the
+  // approved currency migration can enable them as dollar prices.
+  if (settings.vipPriceCurrency !== STORE_CURRENCY) return null;
   const raw = settings[VIP_PLANS[plan].settingKey];
   if (!raw || !/^\d+$/.test(raw)) return null;
   const value = Number(raw);
-  return value > 0 ? value : null;
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
 /**

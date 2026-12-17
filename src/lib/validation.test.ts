@@ -29,7 +29,7 @@ describe("checkoutSchema — charge integrity", () => {
     const result = checkoutSchema.safeParse({
       items: [{ variantId: "variant_1", quantity: 2 }],
       address: validAddress,
-      paymentProvider: "PAYSTACK"
+      paymentProvider: "WORLDPAY"
     });
     assert.equal(result.success, true);
   });
@@ -47,7 +47,7 @@ describe("checkoutSchema — charge integrity", () => {
     const result = checkoutSchema.safeParse({
       items: [{ variantId: "variant_1", quantity: 1, price: 1, priceAtPurchase: 1 }],
       address: validAddress,
-      paymentProvider: "PAYSTACK",
+      paymentProvider: "WORLDPAY",
       total: 1,
       totalAmount: 1,
       price: 1
@@ -74,7 +74,7 @@ describe("checkoutSchema — charge integrity", () => {
       const result = checkoutSchema.safeParse({
         items: [{ variantId: "v", quantity }],
         address: validAddress,
-        paymentProvider: "PAYSTACK"
+        paymentProvider: "WORLDPAY"
       });
       assert.equal(result.success, false, `quantity ${quantity} should be refused`);
     }
@@ -84,7 +84,7 @@ describe("checkoutSchema — charge integrity", () => {
     const result = checkoutSchema.safeParse({
       items: [],
       address: validAddress,
-      paymentProvider: "PAYSTACK"
+      paymentProvider: "WORLDPAY"
     });
     assert.equal(result.success, false);
   });
@@ -96,6 +96,13 @@ describe("checkoutSchema — charge integrity", () => {
       paymentProvider: "FREE_MONEY"
     });
     assert.equal(result.success, false);
+  });
+
+  it("rejects new Paystack orders and strips a client's attempted charge currency", () => {
+    const input = { items: [{ variantId: "v", quantity: 1 }], address: validAddress, paymentProvider: "WORLDPAY", currency: "GHS" };
+    assert.equal(checkoutSchema.safeParse({ ...input, paymentProvider: "PAYSTACK" }).success, false);
+    const parsed = checkoutSchema.parse(input);
+    assert.equal("currency" in parsed, false);
   });
 });
 
@@ -113,6 +120,15 @@ describe("createProductSchema — media URLs", () => {
     ...baseProduct,
     frontImageUrl: front,
     backImageUrl: back
+  });
+
+  it("stores new prices in USD cents without changing their numeric amount", () => {
+    const product = createProductSchema.parse(withImages("https://cdn.vinx.com/a.png"));
+    assert.equal(product.currency, "USD");
+    assert.equal(product.price, 12000);
+    for (const currency of ["GHS", "EUR", "usd"]) {
+      assert.equal(createProductSchema.safeParse({ ...product, currency }).success, false);
+    }
   });
 
   it("accepts absolute URLs", () => {
@@ -286,6 +302,11 @@ describe("passwordSchema", () => {
     for (const bad of ["short9", "nodigitshere", "1234567890"]) {
       assert.equal(passwordSchema.safeParse(bad).success, false, `expected ${bad} to be refused`);
     }
+  });
+
+  it("refuses passwords past bcrypt's 72-byte limit", () => {
+    assert.equal(passwordSchema.safeParse("a1".repeat(36)).success, true);
+    assert.equal(passwordSchema.safeParse("a1".repeat(36) + "x").success, false);
   });
 });
 
@@ -501,6 +522,28 @@ describe("subscribeSchema", () => {
 });
 
 describe("siteSettingsSchema", () => {
+  it("saves explicit USD membership prices as whole cents", () => {
+    const parsed = siteSettingsSchema.safeParse({ vipPriceMonth: "4999", vipPriceYear: "", vipPriceCurrency: "USD" });
+    assert.equal(parsed.success, true);
+    if (parsed.success) {
+      assert.equal(parsed.data.vipPriceMonth, "4999");
+      assert.equal(parsed.data.vipPriceCurrency, "USD");
+    }
+  });
+
+  it("requires both plan prices and the USD marker to avoid relabelling untouched prices", () => {
+    for (const input of [
+      { vipPriceMonth: "4999" },
+      { vipPriceMonth: "4999", vipPriceYear: "49999" },
+      { vipPriceCurrency: "USD" },
+      { vipPriceCurrency: "USD", vipPriceMonth: "4999" },
+      { vipPriceCurrency: "GHS", vipPriceMonth: "4999", vipPriceYear: "49999" }
+    ]) {
+      assert.equal(siteSettingsSchema.safeParse(input).success, false);
+    }
+    assert.equal(siteSettingsSchema.safeParse({ vipPriceCurrency: "USD", vipPriceMonth: "49.99", vipPriceYear: "" }).success, false);
+  });
+
   it("accepts a hero image URL, including a local upload path", () => {
     assert.equal(siteSettingsSchema.safeParse({ heroImageUrl: "https://cdn.vinx.com/hero.png" }).success, true);
     assert.equal(

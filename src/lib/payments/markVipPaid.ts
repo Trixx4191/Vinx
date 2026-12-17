@@ -1,13 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { applyPaidPeriod } from "@/lib/vip";
 import { sendVipReceipt } from "@/lib/email/notifications";
+import type { PaymentProvider } from "@prisma/client";
 
 /**
  * The only function allowed to turn a payment into VIP time.
  *
- * Called only after Paystack has confirmed the payment server-to-server —
- * from the browser callback and from the signed webhook, which routinely
- * arrive within milliseconds of each other for the same payment.
+ * Called only after a provider API check or an authenticated settlement
+ * webhook. Browser success claims can never grant membership time.
  *
  * That concurrency is the thing to get right. A read-then-write ("is it still
  * PENDING? then mark it PAID and extend") lets both callers read PENDING and
@@ -24,32 +24,47 @@ export async function markVipPaid(
   purchaseId: string,
   paymentRef: string,
   verifiedAmount: number,
-  verifiedCurrency: string
+  verifiedCurrency: string,
+  expectedProvider?: PaymentProvider
 ) {
   const result = await prisma.$transaction(
     async (tx) => {
       const purchase = await tx.vipPurchase.findUnique({ where: { id: purchaseId } });
       if (!purchase) return { ok: false as const, reason: "Purchase not found" };
-      if (purchase.status === "PAID") return { ok: true as const, alreadyApplied: true };
-      if (purchase.status !== "PENDING") return { ok: false as const, reason: "Purchase is not payable" };
+
+      if (expectedProvider && purchase.paymentProvider !== expectedProvider) {
+        return { ok: false as const, reason: "Payment provider does not belong to this purchase" };
+      }
 
       if (purchase.paymentRef && purchase.paymentRef !== paymentRef) {
         return { ok: false as const, reason: "Payment reference does not belong to this purchase" };
       }
 
-      // What Paystack confirms must equal what was priced at checkout. A
+      // What the provider confirms must equal what was priced at checkout. A
       // mismatch is tampering or a provider bug; either way, no VIP time.
       if (verifiedAmount !== purchase.amount || verifiedCurrency !== purchase.currency) {
         return { ok: false as const, reason: "Amount/currency mismatch — refusing to apply" };
       }
 
+      if (purchase.status === "PAID" || purchase.status === "REFUNDED") return { ok: true as const, alreadyApplied: true };
+      if (purchase.status !== "PENDING") return { ok: false as const, reason: "Purchase is not payable" };
+
       // The claim. Only one concurrent caller can move this row out of
       // PENDING; everyone else updates nothing and stops here.
       const claimed = await tx.vipPurchase.updateMany({
-        where: { id: purchaseId, status: "PENDING" },
+        where: {
+          id: purchaseId, status: "PENDING", paymentProvider: purchase.paymentProvider,
+          paymentRef: purchase.paymentRef, amount: verifiedAmount, currency: verifiedCurrency
+        },
         data: { status: "PAID", paymentRef, paidAt: new Date() }
       });
-      if (claimed.count === 0) return { ok: true as const, alreadyApplied: true };
+      if (claimed.count === 0) {
+        const current = await tx.vipPurchase.findUnique({ where: { id: purchaseId } });
+        if (current && (current.status === "PAID" || current.status === "REFUNDED") && current.paymentProvider === purchase.paymentProvider && current.paymentRef === paymentRef && current.amount === verifiedAmount && current.currency === verifiedCurrency) {
+          return { ok: true as const, alreadyApplied: true };
+        }
+        return { ok: false as const, reason: "Purchase changed before payment could be applied" };
+      }
 
       const user = await tx.user.findUnique({
         where: { id: purchase.userId },

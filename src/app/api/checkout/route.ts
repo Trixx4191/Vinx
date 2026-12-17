@@ -7,6 +7,8 @@ import { withSafeErrors } from "@/lib/safeErrors";
 import { rateLimit } from "@/lib/rateLimit";
 import { expirePendingOrders, PENDING_ORDER_TTL_MS } from "@/lib/orders";
 import { releaseState, canBuy } from "@/lib/release";
+import { getCheckoutProviders } from "@/lib/payments/providers";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 export async function POST(req: NextRequest) {
   // Layer 1: must be logged in at all. Middleware already enforces this for
@@ -27,7 +29,6 @@ export async function POST(req: NextRequest) {
   }
 
   return withSafeErrors(async () => {
-    await expirePendingOrders();
     const body = await req.json().catch(() => null);
     const parsed = checkoutSchema.safeParse(body);
 
@@ -37,6 +38,10 @@ export async function POST(req: NextRequest) {
 
     const { address, paymentProvider } = parsed.data;
     const items = [...new Map(parsed.data.items.map((item) => [item.variantId, item])).values()];
+    if (!getCheckoutProviders().some((provider) => provider === paymentProvider)) {
+      return NextResponse.json({ error: "This payment method is unavailable for USD checkout. Please choose another payment method." }, { status: 503 });
+    }
+    await expirePendingOrders();
 
     // Whatever price the client's cart *displayed* is irrelevant from here on.
     // Everything charge-related below is derived fresh from the database.
@@ -48,7 +53,7 @@ export async function POST(req: NextRequest) {
         });
 
         let totalAmount = 0;
-        let currency = "GHS";
+        const currency = STORE_CURRENCY;
         const orderItemsData: { variantId: string; quantity: number; priceAtPurchase: number }[] = [];
 
         for (const item of items) {
@@ -59,6 +64,10 @@ export async function POST(req: NextRequest) {
 
           if (!variant || !variant.product.isPublished) {
             throw new Error("STOCK_ERROR: item is no longer available");
+          }
+
+          if (variant.product.currency !== STORE_CURRENCY) {
+            throw new Error("PAYMENT_ERROR: This item needs a USD price before it can be purchased. Refresh your bag and try again.");
           }
 
           // The drop rules, enforced where they cannot be bypassed. The product
@@ -93,7 +102,6 @@ export async function POST(req: NextRequest) {
           // transaction — never taken from anything the client sent.
           const linePrice = variant.product.price;
           totalAmount += linePrice * item.quantity;
-          currency = variant.product.currency;
 
           orderItemsData.push({ variantId: variant.id, quantity: item.quantity, priceAtPurchase: linePrice });
         }
@@ -117,12 +125,14 @@ export async function POST(req: NextRequest) {
       if (err instanceof Error && err.message.startsWith("STOCK_ERROR")) {
         return NextResponse.json({ error: err.message.replace("STOCK_ERROR: ", "") }, { status: 409 });
       }
+      if (err instanceof Error && err.message.startsWith("PAYMENT_ERROR: ")) {
+        return NextResponse.json({ error: err.message.slice("PAYMENT_ERROR: ".length) }, { status: 409 });
+      }
       throw err; // genuinely unexpected — let withSafeErrors log it and return a generic 500
     }
 
-    // Phase 3 picks up here: create a payment session with Stripe/Paystack/
-    // PayPal for `order.totalAmount` (server value) and return the
-    // redirect/session info to the client. Not wired yet.
+    // The order page starts (or resumes) hosted checkout using this server
+    // total. A provider result must be verified before the order is paid.
     return NextResponse.json({ order }, { status: 201 });
   });
 }

@@ -16,8 +16,7 @@ export default function AboutPage() {
 
       <InfoSection title="Where we are">
         <p>
-          {SITE.city}, {SITE.country}. Orders ship from here, priced in {SITE.currency}, payable by
-          mobile money as readily as by card.
+          {SITE.city}, {SITE.country}. Orders ship from here, with prices and card payments in US dollars ({SITE.currency}).
         </p>
       </InfoSection>
     </InfoPage>

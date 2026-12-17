@@ -57,19 +57,24 @@ describe("planPrice", () => {
   // to a price nobody chose.
   it("returns null when the admin has not set a price", () => {
     assert.equal(planPrice({}, "MONTH"), null);
-    assert.equal(planPrice({ vipPriceMonth: "" }, "MONTH"), null);
-    assert.equal(planPrice({ vipPriceMonth: "0" }, "MONTH"), null);
+    assert.equal(planPrice({ vipPriceCurrency: "USD", vipPriceMonth: "" }, "MONTH"), null);
+    assert.equal(planPrice({ vipPriceCurrency: "USD", vipPriceMonth: "0" }, "MONTH"), null);
+  });
+
+  it("does not interpret an unmarked or historical GHS price as dollars", () => {
+    assert.equal(planPrice({ vipPriceMonth: "5000" }, "MONTH"), null);
+    assert.equal(planPrice({ vipPriceCurrency: "GHS", vipPriceMonth: "5000" }, "MONTH"), null);
   });
 
   it("reads minor units, and refuses anything that is not a whole number", () => {
-    assert.equal(planPrice({ vipPriceMonth: "5000" }, "MONTH"), 5000);
-    for (const junk of ["50.00", "-5000", "5e3", "abc"]) {
-      assert.equal(planPrice({ vipPriceMonth: junk }, "MONTH"), null, junk);
+    assert.equal(planPrice({ vipPriceCurrency: "USD", vipPriceMonth: "4999" }, "MONTH"), 4999);
+    for (const junk of ["50.00", "-5000", "5e3", "abc", "9007199254740993"]) {
+      assert.equal(planPrice({ vipPriceCurrency: "USD", vipPriceMonth: junk }, "MONTH"), null, junk);
     }
   });
 
   it("reads each plan from its own setting", () => {
-    assert.equal(planPrice({ vipPriceMonth: "5000", vipPriceYear: "50000" }, "YEAR"), 50000);
+    assert.equal(planPrice({ vipPriceCurrency: "USD", vipPriceMonth: "5000", vipPriceYear: "50000" }, "YEAR"), 50000);
   });
 });
 

@@ -67,8 +67,8 @@ const config: Config = {
         'body-xs': ['0.75rem', { lineHeight: '1.5', fontWeight: '400' }],
 
         // Special
-        'label': ['0.75rem', { lineHeight: '1.5', fontWeight: '500', letterSpacing: '0.08em', textTransform: 'uppercase' }],
-        'caption': ['0.7rem', { lineHeight: '1.4', fontWeight: '400', letterSpacing: '0.05em', textTransform: 'uppercase' }],
+        'label': ['0.75rem', { lineHeight: '1.5', fontWeight: '500', letterSpacing: '0.08em' }],
+        'caption': ['0.7rem', { lineHeight: '1.4', fontWeight: '400', letterSpacing: '0.05em' }],
 
         // Backwards compat (standard Tailwind)
         'xs': '0.75rem',

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { subscribeSchema } from "@/lib/validation";
 import { withSafeErrors } from "@/lib/safeErrors";
 import { rateLimit } from "@/lib/rateLimit";
+import { clientIpKey } from "@/lib/clientIp";
 
 /**
  * Newsletter sign-up.
@@ -13,7 +14,7 @@ import { rateLimit } from "@/lib/rateLimit";
  */
 export async function POST(req: NextRequest) {
   return withSafeErrors(async () => {
-    const ip = req.headers.get("x-forwarded-for") ?? "unknown";
+    const ip = clientIpKey((name) => req.headers.get(name));
     const { ok } = await rateLimit(`subscribe:${ip}`, 5, 60_000); // 5 per minute per IP
     if (!ok) {
       return NextResponse.json({ error: "Too many requests. Try again shortly." }, { status: 429 });

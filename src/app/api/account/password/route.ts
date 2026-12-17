@@ -1,12 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import bcrypt from "bcryptjs";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { changePasswordSchema } from "@/lib/validation";
 import { withSafeErrors } from "@/lib/safeErrors";
+import { rateLimit } from "@/lib/rateLimit";
 import { logAdminAction } from "@/lib/requireAdmin";
 import { isAdminRole } from "@/lib/roles";
+import { sendPasswordChanged } from "@/lib/email/notifications";
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -18,6 +20,11 @@ export async function POST(req: NextRequest) {
   const userId = user.id;
 
   return withSafeErrors(async () => {
+    // Without a cap, a stolen session could guess the current password here
+    // as fast as bcrypt allows, then lock the owner out.
+    const { ok } = await rateLimit(`password-change:${userId}`, 5, 15 * 60_000);
+    if (!ok) return NextResponse.json({ error: "Too many attempts. Wait 15 minutes and try again." }, { status: 429 });
+
     const parsed = changePasswordSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.errors[0]?.message ?? "Invalid input" }, { status: 400 });
@@ -66,6 +73,9 @@ export async function POST(req: NextRequest) {
     if (isAdminRole(user.role)) {
       await logAdminAction(userId, "account.password_change", "User", userId);
     }
+
+    // The owner's only warning if the session doing this was not theirs.
+    after(() => sendPasswordChanged(userId));
 
     return NextResponse.json({ ok: true, signedOut: true });
   });

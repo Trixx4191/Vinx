@@ -1,49 +1,49 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { requestPaymentRedirect, type HostedPaymentProvider } from "@/lib/payments/checkoutRedirect";
 
-type Props = { orderId: string; provider: "PAYSTACK" | "STRIPE" | "PAYPAL" };
+type Props = { orderId: string; provider: HostedPaymentProvider };
 
 export default function PayButton({ orderId, provider }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitting = useRef(false);
 
   async function handlePay() {
+    if (submitting.current) return;
+    submitting.current = true;
     setLoading(true);
     setError(null);
 
-    const endpoint =
-      provider === "PAYSTACK"
-        ? "/api/payments/paystack/initialize"
-        : provider === "STRIPE"
-        ? "/api/payments/stripe/create-session"
-        : "/api/payments/paypal/create-order";
-
-    // Note: only orderId goes in this request. The server looks up the
-    // amount to charge itself — this page has no way to influence it.
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId })
-    });
-
-    const data = await res.json().catch(() => ({}));
-    setLoading(false);
-
-    if (!res.ok) {
-      setError(data.error ?? "Could not start payment");
-      return;
+    try {
+      const url = await requestPaymentRedirect(orderId, provider, window.location.origin);
+      window.location.assign(url);
+    } catch (err) {
+      setError(
+        err instanceof TypeError
+          ? "We could not connect to secure payment. Please check your connection and try again."
+          : err instanceof Error
+          ? err.message
+          : "Could not start payment. Please try again."
+      );
+      submitting.current = false;
+      setLoading(false);
     }
-
-    window.location.href = data.authorizationUrl ?? data.url;
   }
 
   return (
     <div>
-      <button onClick={handlePay} disabled={loading} className="btn-primary w-full disabled:bg-soft-300">
-        {loading ? "Redirecting..." : "Pay now"}
+      <button
+        type="button"
+        onClick={handlePay}
+        disabled={loading}
+        aria-busy={loading}
+        className="btn-primary w-full disabled:bg-soft-300"
+      >
+        {loading ? "Opening secure payment…" : "Pay now"}
       </button>
-      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
     </div>
   );
 }

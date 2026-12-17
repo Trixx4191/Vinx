@@ -75,18 +75,19 @@ export function GrantVip() {
 
 /**
  * Record a refund against one payment and take its time back. The refund
- * itself is made in Paystack; the confirm says so, because clicking this does
+ * itself is made through the payment provider; the confirm says so, because clicking this does
  * not send anyone money.
  */
-export function RefundButton({ purchaseId, comp }: { purchaseId: string; comp: boolean }) {
+export function RefundButton({ purchaseId, comp, provider }: { purchaseId: string; comp: boolean; provider: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function refund() {
+    const providerName = provider === "WORLDPAY" ? "Worldpay" : provider === "PAYSTACK" ? "Paystack" : provider;
     const message = comp
       ? "End this complimentary VIP? Its time comes off the customer's membership."
-      : "Record this payment as refunded? Its time comes off the customer's membership.\n\nThis does not send money — refund it in your Paystack dashboard too.";
+      : `Record this payment as refunded? Its time comes off the customer's membership.\n\nRefund it through ${providerName} first. This button records the refund and does not send money.`;
     if (!confirm(message)) return;
     setBusy(true);
     setError(null);

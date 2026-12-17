@@ -8,20 +8,22 @@ import PayButton from "@/components/PayButton";
 import { isAdminRole } from "@/lib/roles";
 import { Kicker } from "@/components/luxury";
 import OrderTimeline from "./OrderTimeline";
+import { STORE_CURRENCY } from "@/lib/currency";
+import { getCheckoutProviders } from "@/lib/payments/providers";
 
 export default async function OrderDetailPage({
   params,
   searchParams
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ created?: string }>;
+  searchParams: Promise<{ created?: string; payment?: string }>;
 }) {
   const session = await getServerSession(authOptions);
   const userId = (session?.user as { id?: string } | undefined)?.id;
   const role = (session?.user as { role?: string } | undefined)?.role;
   if (!session || !userId) redirect("/login");
   const { id } = await params;
-  const { created } = await searchParams;
+  const { created, payment } = await searchParams;
 
   const order = await prisma.order.findUnique({
     where: { id },
@@ -40,42 +42,86 @@ export default async function OrderDetailPage({
 
   const isPending = order.status === "PENDING";
   const isPaid = order.status === "PAID";
+  const needsPaymentReview = order.paymentReviewRequired;
+  const usesPreviousCurrency = isPending && order.currency !== STORE_CURRENCY;
+  const canResumePayment = isPending && !needsPaymentReview && !usesPreviousCurrency &&
+    getCheckoutProviders().some((provider) => provider === order.paymentProvider) &&
+    !!order.paymentExpiresAt && order.paymentExpiresAt > new Date();
   const hasFailed = order.status === "FAILED" || order.status === "CANCELLED";
+  const hasConfirmedPayment = ["PAID", "SHIPPED", "DELIVERED"].includes(order.status);
+  const awaitingWorldpay = isPending && !needsPaymentReview && order.paymentProvider === "WORLDPAY" && payment === "pending";
+  const returnedWithoutPayment = isPending && !needsPaymentReview && order.paymentProvider === "WORLDPAY" && payment === "cancelled";
+  const paymentDidNotOpen = canResumePayment && payment === "start_failed";
 
   return (
     <div className="mx-auto max-w-5xl">
       {/* Status notice. A hairline in the margin rather than a tinted panel —
           a filled colour block is the loudest thing on an otherwise white page
           and pulls attention away from the order itself. */}
-      {created === "1" && isPending && (
+      {needsPaymentReview && (
+        <p role="status" className="mb-10 border-l-2 border-soft-800 pl-4 text-sm leading-relaxed text-soft-600">
+          We received your payment after this order's reservation ended.{" "}
+          <Link href="/contact" className="underline underline-offset-4">Contact support</Link>{" "}
+          with order number {order.id} before placing another order.
+        </p>
+      )}
+      {created === "1" && canResumePayment && !awaitingWorldpay && !returnedWithoutPayment && (
         <p className="mb-10 border-l-2 border-soft-800 pl-4 text-sm text-soft-600">
           Your order is reserved. Complete payment below to confirm it.
         </p>
       )}
-      {isPaid && (
+      {usesPreviousCurrency && !needsPaymentReview && (
+        <p role="status" className="mb-10 border-l-2 border-soft-800 pl-4 text-sm text-soft-600">
+          The store now charges in USD. This unpaid order keeps its earlier currency and cannot start another payment.{" "}
+          <Link href="/" className="underline underline-offset-4">Shop at current USD prices</Link>.
+        </p>
+      )}
+      {awaitingWorldpay && (
+        <p role="status" className="mb-10 border-l-2 border-soft-800 pl-4 text-sm text-soft-600">
+          We are waiting for payment confirmation. Check your payment status before trying again.{" "}
+          <a href={`/orders/${order.id}?payment=pending`} className="underline underline-offset-4">
+            Refresh payment status
+          </a>
+        </p>
+      )}
+      {returnedWithoutPayment && (
+        <p role="status" className="mb-10 border-l-2 border-soft-800 pl-4 text-sm text-soft-600">
+          Payment has not been confirmed. Your order is reserved, and you can continue payment below.
+        </p>
+      )}
+      {paymentDidNotOpen && (
+        <p role="status" className="mb-10 border-l-2 border-soft-800 pl-4 text-sm text-soft-600">
+          Your order is saved. Payment did not open. Continue with Pay now below.
+        </p>
+      )}
+      {isPaid && !needsPaymentReview && (
         <p className="mb-10 border-l-2 border-vienna-green pl-4 text-sm text-soft-600">
           Payment confirmed. We will let you know when your order ships.
         </p>
       )}
-      {hasFailed && (
+      {hasFailed && !needsPaymentReview && (
         <p className="type-micro mb-10 text-center text-[var(--error)]">
           This order could not be completed. Please return to your bag and try again.
         </p>
       )}
 
       <header className="pt-10 text-center">
-        <h1>{isPaid ? "Order confirmed" : hasFailed ? "Order incomplete" : "Order placed"}</h1>
+        <h1>{needsPaymentReview ? "Payment under review" : isPaid ? "Order confirmed" : hasFailed ? "Order incomplete" : "Order placed"}</h1>
         <p className="type-micro mt-2 text-[var(--muted)]">{order.id}</p>
       </header>
 
-      {isPending && (
+      {isPending && !needsPaymentReview && !usesPreviousCurrency && (
         <section className="mt-14 text-center">
           <Kicker>Payment outstanding</Kicker>
           <p className="type-body mx-auto mt-3 max-w-md">
             Your pieces are reserved while this order is pending. Complete payment to confirm it.
           </p>
           <div className="mt-6">
-            <PayButton orderId={order.id} provider={order.paymentProvider} />
+            {canResumePayment ? (
+              <PayButton orderId={order.id} provider={order.paymentProvider} />
+            ) : (
+              <p className="text-sm text-soft-500">Payment is currently unavailable for this order. Please refresh or contact us for help.</p>
+            )}
           </div>
         </section>
       )}
@@ -101,7 +147,9 @@ export default async function OrderDetailPage({
             </ul>
 
             <div className="mt-6 flex justify-between">
-              <span className="text-sm text-soft-500">Total paid</span>
+              <span className="text-sm text-soft-500">
+                {needsPaymentReview ? "Payment received" : hasConfirmedPayment ? "Total paid" : isPending ? "Total due" : "Order total"}
+              </span>
               <span className="text-sm tabular-nums text-soft-800">
                 {formatPrice(order.totalAmount, order.currency)}
               </span>

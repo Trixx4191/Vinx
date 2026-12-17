@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 // Password policy: minimum 10 chars, at least one letter and one number.
 // Length matters far more than complexity theater (see NIST 800-63B),
@@ -6,6 +7,9 @@ import { z } from "zod";
 export const passwordSchema = z
   .string()
   .min(10, "Password must be at least 10 characters")
+  // bcrypt only reads the first 72 bytes; a cap keeps huge bodies from being
+  // hashed at all and avoids implying longer passwords add strength past it.
+  .max(72, "Password must be at most 72 characters")
   .regex(/[a-zA-Z]/, "Password must include at least one letter")
   .regex(/[0-9]/, "Password must include at least one number");
 
@@ -16,6 +20,15 @@ export const signupSchema = z.object({
 });
 
 export type SignupInput = z.infer<typeof signupSchema>;
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address").max(254)
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(1, "This reset link is invalid or has expired.").max(100),
+  password: passwordSchema
+});
 
 /**
  * Newsletter sign-up.
@@ -130,21 +143,31 @@ export const modelSchema = z.object({
  *
  * An empty string clears the setting — that is how the admin removes the hero.
  */
-// A VIP price in minor units (pesewas), as a string because settings are
+// A VIP price in minor units (US cents), as a string because settings are
 // stored as text. Whole numbers only: the admin form converts "50.00" to
 // "5000" before sending, and a raw decimal reaching here would mean that
-// conversion was skipped — silently charging 50 pesewas instead of GHS 50.
+// conversion was skipped — silently charging 50 cents instead of USD 50.
 const vipPrice = z
   .string()
-  .regex(/^\d+$/, "Price must be a whole number of pesewas")
-  .refine((value) => Number(value) >= 100 && Number(value) <= 10_000_000, "Price must be between GHS 1 and GHS 100,000")
+  .regex(/^\d+$/, "Price must be a whole number of cents")
+  .refine((value) => Number(value) >= 100 && Number(value) <= 10_000_000, "Price must be between USD 1 and USD 100,000")
   .or(z.literal(""))
   .optional();
 
 export const siteSettingsSchema = z.object({
   heroImageUrl: mediaUrl.optional().or(z.literal("")),
   vipPriceMonth: vipPrice,
-  vipPriceYear: vipPrice
+  vipPriceYear: vipPrice,
+  vipPriceCurrency: z.literal("USD").optional()
+}).superRefine((settings, context) => {
+  const hasPricing = settings.vipPriceMonth !== undefined || settings.vipPriceYear !== undefined || settings.vipPriceCurrency !== undefined;
+  if (hasPricing && (settings.vipPriceCurrency !== "USD" || settings.vipPriceMonth === undefined || settings.vipPriceYear === undefined)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["vipPriceCurrency"],
+      message: "Save both VIP prices in USD; leave a plan empty to stop selling it."
+    });
+  }
 });
 
 export type SiteSettingsInput = z.infer<typeof siteSettingsSchema>;
@@ -167,7 +190,7 @@ export const createProductSchema = z.object({
   description: z.string().trim().min(1).max(5000),
   material: z.string().trim().min(1).max(200),
   price: z.number().int().positive(), // minor units
-  currency: z.string().trim().length(3).default("GHS"),
+  currency: z.literal(STORE_CURRENCY).default(STORE_CURRENCY),
   categorySlug: z.string().trim().min(1),
   frontImageUrl: mediaUrl,
   backImageUrl: mediaUrl,
@@ -311,5 +334,5 @@ export const checkoutSchema = z.object({
     region: z.string().trim().min(1).max(100),
     country: z.string().trim().length(2).default("GH")
   }),
-  paymentProvider: z.enum(["STRIPE", "PAYPAL", "PAYSTACK"])
+  paymentProvider: z.enum(["STRIPE", "PAYPAL", "WORLDPAY"])
 });

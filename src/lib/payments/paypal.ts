@@ -1,4 +1,4 @@
-const BASE = process.env.PAYPAL_API_BASE ?? "https://api-m.sandbox.paypal.com";
+const BASE = process.env.PAYPAL_API_BASE?.trim() || "https://api-m.paypal.com";
 
 async function getAccessToken(): Promise<string> {
   const clientId = process.env.PAYPAL_CLIENT_ID;

@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { formatPrice } from "@/types/product";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 /**
  * The bag: the pieces, a total, and one button.
@@ -16,7 +17,8 @@ import { formatPrice } from "@/types/product";
  */
 export default function CartPage() {
   const { items, removeItem, updateQuantity, totalPrice } = useCart();
-  const currency = items[0]?.currency ?? "GHS";
+  const currency = STORE_CURRENCY;
+  const hasLegacyPrices = items.some((item) => item.currency !== STORE_CURRENCY);
 
   if (items.length === 0) {
     return (
@@ -95,25 +97,35 @@ export default function CartPage() {
         ))}
       </ul>
 
-      <div className="mt-8 flex items-center justify-between border-t border-black/10 pt-6">
-        <span className="type-label">Total</span>
-        <span className="type-label tabular-nums">{formatPrice(totalPrice, currency)}</span>
-      </div>
+      {hasLegacyPrices ? (
+        <p role="status" className="mt-8 border-l-2 border-soft-800 pl-4 text-sm leading-relaxed text-soft-600">
+          Prices are now in USD. Remove items priced in another currency and add them again at their current prices before checking out.
+        </p>
+      ) : (
+        <div className="mt-8 flex items-center justify-between border-t border-black/10 pt-6">
+          <span className="type-label">Total</span>
+          <span className="type-label tabular-nums">{formatPrice(totalPrice, currency)}</span>
+        </div>
+      )}
       {/* Honest about what the total is: the server recalculates the charge
           and delivery is added at checkout. */}
       <p className="type-micro mt-2 text-right text-[var(--muted)]">Delivery at checkout</p>
 
-      <Link href="/checkout" className="btn-primary mt-10 hidden w-full sm:flex">
-        Checkout
-      </Link>
+      {!hasLegacyPrices && (
+        <Link href="/checkout" className="btn-primary mt-10 hidden w-full sm:flex">
+          Checkout
+        </Link>
+      )}
 
       {/* On a phone the button is pinned to the bottom of the screen, so it is
           reachable without scrolling past a long bag. */}
-      <div className="fixed inset-x-0 bottom-0 z-30 bg-white px-[var(--gutter)] py-4 sm:hidden">
-        <Link href="/checkout" className="btn-primary w-full">
-          Checkout · {formatPrice(totalPrice, currency)}
-        </Link>
-      </div>
+      {!hasLegacyPrices && (
+        <div className="fixed inset-x-0 bottom-0 z-30 bg-white px-[var(--gutter)] py-4 sm:hidden">
+          <Link href="/checkout" className="btn-primary w-full">
+            Checkout · {formatPrice(totalPrice, currency)}
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

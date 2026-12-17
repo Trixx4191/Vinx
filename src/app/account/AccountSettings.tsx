@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { formatPrice } from "@/types/product";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 type Address = {
   fullName: string;
@@ -140,8 +141,8 @@ type VipOutcome = "welcome" | "pending" | "failed" | "problem" | null;
 
 const OUTCOME_TEXT: Record<Exclude<VipOutcome, null>, string> = {
   welcome: "Welcome to VIP.",
-  pending: "Payment received — still confirming. Refresh in a minute.",
-  failed: "The payment did not go through. Nothing was charged.",
+  pending: "We are waiting for payment confirmation. Refresh in a minute.",
+  failed: "Payment has not been confirmed. Check your payment status before trying again.",
   problem: "We could not apply that payment. Contact us with your email and we will sort it out."
 };
 
@@ -149,9 +150,8 @@ const OUTCOME_TEXT: Record<Exclude<VipOutcome, null>, string> = {
  * VIP: a paid membership, bought a period at a time.
  *
  * Paying again while a member extends from the current end date, so renewing
- * early never costs days. Nothing auto-renews — mobile money cannot be charged
- * without the customer approving it — so there is nothing to cancel either: it
- * simply runs out.
+ * early never costs days. Each purchase is approved by the customer and
+ * nothing auto-renews; the membership simply runs out.
  */
 export function VipPanel({
   active,
@@ -170,6 +170,7 @@ export function VipPanel({
   const [error, setError] = useState<string | null>(null);
   const [emails, setEmails] = useState(dropEmails);
   const [savingEmails, setSavingEmails] = useState(false);
+  const buying = useRef(false);
 
   async function toggleEmails() {
     const next = !emails;
@@ -189,21 +190,28 @@ export function VipPanel({
   }
 
   async function buy(plan: "MONTH" | "YEAR") {
+    if (buying.current) return;
+    buying.current = true;
     setBusy(plan);
     setError(null);
-    const res = await fetch("/api/account/vip", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ plan })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.authorizationUrl) {
+    try {
+      const res = await fetch("/api/account/vip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || typeof data.authorizationUrl !== "string") {
+        throw new Error(data.error ?? "Could not start the payment.");
+      }
+      const destination = new URL(data.authorizationUrl);
+      if (destination.protocol !== "https:") throw new Error("Could not open secure payment.");
+      window.location.assign(destination.href);
+    } catch (error) {
+      buying.current = false;
       setBusy(null);
-      setError(data.error ?? "Could not start the payment.");
-      return;
+      setError(error instanceof Error ? error.message : "Could not connect to secure payment. Please try again.");
     }
-    // Paystack's own page: mobile money or card. It returns here when done.
-    window.location.assign(data.authorizationUrl);
   }
 
   const plans = (["MONTH", "YEAR"] as const).filter((plan) => prices[plan] !== null);
@@ -239,11 +247,11 @@ export function VipPanel({
               className={`${active ? "btn-secondary" : "btn-primary"} w-full max-w-[16rem] justify-between`}
             >
               <span>{plan === "MONTH" ? "1 month" : "1 year"}</span>
-              <span className="tabular-nums">{busy === plan ? "…" : formatPrice(prices[plan]!, "GHS")}</span>
+              <span className="tabular-nums">{busy === plan ? "…" : formatPrice(prices[plan]!, STORE_CURRENCY)}</span>
             </button>
           ))}
           <p className="type-micro mt-1 text-[var(--muted)]">
-            Mobile money or card. Does not renew automatically.
+            Card payment. Does not renew automatically.
           </p>
         </div>
       )}

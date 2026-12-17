@@ -3,12 +3,17 @@ import { authenticator } from "otplib";
 import { requireAdmin, logAdminAction } from "@/lib/requireAdmin";
 import { withSafeErrors } from "@/lib/safeErrors";
 import { prisma } from "@/lib/prisma";
+import { rateLimit } from "@/lib/rateLimit";
 
 export async function POST(req: NextRequest) {
   const admin = await requireAdmin();
   if (!admin.authorized) return admin.response;
 
   return withSafeErrors(async () => {
+    // A 6-digit code falls to guessing without a cap on tries.
+    const { ok } = await rateLimit(`2fa-verify:${admin.session.user!.id!}`, 5, 15 * 60_000);
+    if (!ok) return NextResponse.json({ error: "Too many attempts. Wait 15 minutes and try again." }, { status: 429 });
+
     const body = await req.json().catch(() => null);
     const code = body?.code;
 

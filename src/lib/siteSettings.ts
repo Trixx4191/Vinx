@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 
 /** Every setting the storefront reads. The API refuses any key not listed. */
-export const SETTING_KEYS = ["heroImageUrl", "vipPriceMonth", "vipPriceYear"] as const;
+export const SETTING_KEYS = ["heroImageUrl", "vipPriceMonth", "vipPriceYear", "vipPriceCurrency"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
 /**

@@ -57,6 +57,11 @@ describe("catalogWhere", () => {
     assert.equal(where.isPublished, true);
   });
 
+  it("lists only USD-priced products, so other currencies cannot enter the storefront", () => {
+    const where = catalogWhere(parseCatalogParams({})) as Record<string, unknown>;
+    assert.equal(where.currency, "USD");
+  });
+
   it("does not constrain category when showing everything", () => {
     const where = catalogWhere(parseCatalogParams({ category: "all" })) as Record<string, unknown>;
     assert.equal("category" in where, false);

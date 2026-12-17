@@ -161,7 +161,7 @@ async function main() {
         description: entry.description,
         material: entry.material,
         price: entry.price,
-        currency: "GHS",
+        currency: "USD",
         categoryId: category.id,
         ...media,
         variants: {

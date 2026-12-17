@@ -3,7 +3,123 @@
 Vinx is a Next.js clothing storefront with customer checkout, provider-hosted
 payments, order tracking, and a protected seller/admin console. The current
 implementation includes the catalog, authentication, admin tools, 2FA,
-S3-compatible image uploads, Paystack, Stripe, and PayPal integrations.
+S3-compatible image uploads, Paystack, Stripe, PayPal, and optional Worldpay integrations.
+
+## USD pricing
+
+All new product and VIP charges use **US dollars (USD)**. Prices are stored as
+integer cents and shown with a dollar sign, including the cart, checkout,
+receipts, and admin price fields. The server refuses new non-USD orders and
+product prices; changing a browser label cannot change the charge currency.
+
+Run `npm run db:migrate` before starting the updated app. The USD migration
+keeps the numeric product and VIP prices as requested: **GHS 100 becomes
+USD 100**, with no exchange-rate conversion. Existing order and VIP purchase
+records retain their original amounts and currencies. Previous unpaid orders
+cannot start another GHS payment; already-started payments can still reconcile
+through their original callbacks and webhooks.
+
+Checkout offers configured USD providers: Worldpay first, then Stripe and
+PayPal. A Ghana Paystack account supports GHS rather than USD, so it remains
+available only for reconciliation and refunds of earlier payments. Worldpay
+requires USD support on your merchant account and `WORLDPAY_CURRENCIES=USD`.
+New VIP purchases use Worldpay in USD, with one signed payment buying one
+membership period. Old browser bags must refresh their non-USD items before
+checkout; historical revenue is never added into a USD total.
+
+[Paystack's supported currencies](https://paystack.com/docs/api/) document
+the Ghana account limitation.
+
+Customers continue directly from checkout to their selected provider's payment
+page. If payment cannot open, the saved order offers a retry without creating
+another order. Stripe collects billing details only when needed, does not
+collect a second phone number, and uses automatic 3D Secure authentication.
+Eligible card payments can complete without a challenge; the issuer or Stripe
+can still require authentication. Order prices and signed payment confirmations
+are checked on the server without adding customer prompts.
+
+## Stripe live checkout
+
+Complete Stripe's account activation, then use the live account's server API
+key as `STRIPE_SECRET_KEY`. Create a live webhook destination in Workbench:
+**Your account**, **Snapshot** payload, API version **2024-06-20** where available,
+and events `checkout.session.completed` and
+`checkout.session.async_payment_succeeded`. Set its URL to
+`https://YOUR-DOMAIN/api/payments/stripe/webhook` and store that destination's
+`whsec_...` signing secret as `STRIPE_WEBHOOK_SECRET`. This hosted redirect
+integration does not require a publishable key.
+
+Configure these secrets on the production server, set `NEXTAUTH_URL` to the
+public HTTPS site origin, and use a persistent PostgreSQL database. Run
+`npm run db:migrate`, then build and restart/redeploy with that environment.
+Saving a key in the local `.env` does not update a hosted deployment.
+
+Each order reuses one Stripe Checkout session, including retries after an
+uncertain API response. Stripe shows the saved order total as one order line;
+the Vinx checkout and order page retain the itemized summary. New links last
+31 minutes, with inventory reserved for one additional minute to accommodate
+Stripe's minimum session lifetime. Already-expired orders cannot be reopened.
+
+The signed webhook confirms immediate and delayed successful payments. A
+payment received after inventory was released is recorded for review rather
+than silently fulfilling an order whose stock may have been sold. Reconcile
+the order or refund in Stripe before recording that outcome in the admin.
+Before accepting customers, verify a complete sandbox purchase reaches Paid
+and that Stripe's webhook delivery succeeds.
+
+References: [account activation](https://docs.stripe.com/get-started/account/set-up),
+[API keys](https://docs.stripe.com/keys),
+[webhook setup](https://docs.stripe.com/webhooks).
+
+## Worldpay card checkout
+
+College Board's public payment portal loads Worldpay/Vantiv eProtect for card
+tokenization. Vinx uses the same provider through **Access Worldpay Hosted
+Payment Pages**, a separate Worldpay product that collects card details on
+Worldpay's site. It does not connect to College Board's payment service.
+
+To enable it:
+
+1. Obtain your own HPP-enabled Access Worldpay account, API username/password,
+   and merchant entity. Confirm that Worldpay can onboard your business and
+   process USD charges. Existing
+   eProtect credentials do not enable this API.
+2. Set the `WORLDPAY_*` variables in `.env.example` and a valid `NEXTAUTH_URL`.
+   Leave `WORLDPAY_ENVIRONMENT=try` while testing. Set `WORLDPAY_CURRENCIES` only
+   to include USD once approved for your account; prices are never converted. Vinx
+   currently supports currencies with two decimal places.
+3. Ask Worldpay to enable `Event-Signature` and supply the signing key ID and
+   shared secret. Configure the HTTPS webhook destination as
+   `/api/payments/worldpay/webhook`, with `sentForSettlement` enabled (and
+   `settled` if your account supports it). Store the secret exactly as provisioned. Check a
+   sandbox notification against the supplied key before going live.
+4. Run `npm run db:migrate` to add the provider and stored checkout URL, restart
+   the app, and test a complete sandbox payment. Switch to `live` only after
+   Worldpay activates your merchant account and the sandbox flow is verified.
+
+Worldpay appears and is preferred only when the complete configuration includes
+USD. Stripe and PayPal appear only when configured. The server also enforces
+USD pricing and provider availability for direct checkout API requests.
+
+The order total and currency come from the database. A payment link expires
+before its 30-minute inventory reservation, and repeated clicks reuse that
+order's session. Starting a new link requires at least six minutes remaining
+because Worldpay's minimum link lifetime is five minutes.
+
+Returning from Worldpay leaves the order pending until a signed settlement
+event confirms the exact reference, amount, currency, and provider. Duplicate
+events cannot apply payment twice, and authorization alone does not confirm an
+order. Customers can refresh the order page while the notification arrives.
+If Worldpay reports a captured payment after an order reservation expired,
+the signed notification is recorded once and acknowledged. The order is
+flagged for payment review in the customer and admin views; released inventory
+is never silently fulfilled. Reconcile availability and the captured payment,
+then mark the order Paid or Refunded in the admin to clear the review. Marking
+Refunded only records a refund: process the refund in Worldpay first.
+
+Reference: [Worldpay HPP setup](https://docs.worldpay.com/access/products/hosted-payment-pages/setup-a-payment),
+[signed events](https://docs.worldpay.com/access/products/events/signature),
+and [College Board's public payment portal](https://pps.collegeboard.org/).
 
 ## Stack
 
@@ -177,28 +293,24 @@ only unambiguous same-site paths.
 
 ## VIP and timed drops
 
-VIP is a **paid membership**, bought from the account page (`/account#vip`)
-with Paystack — MoMo or card — like an order.
+VIP is a **paid membership**, bought in USD from the account page
+(`/account#vip`) through Worldpay's hosted card checkout.
 
 - **Prices are set at `/admin/vip`** (one month, one year). Until a price is
   set that plan shows "Opening soon" and cannot be bought.
-- **It does not auto-renew.** Mobile money cannot be charged without the
-  customer approving each payment, so each purchase buys a fixed period
+- **It does not auto-renew.** The customer approves each payment, and each
+  purchase buys a fixed period
   (30 or 365 days). Buying again adds on to the end of the current period, so
   renewing early loses nothing. Access ends by itself when the period runs out —
   it is checked on every request, no scheduled job needed.
-- **Payment is confirmed server-to-server** (callback and webhook both verify
-  with Paystack, check amount, currency and reference, and apply the period
-  exactly once). A receipt is emailed with the new end date.
-- **Refunds:** refund the payment in the Paystack dashboard. When Paystack
-  finishes it, its `refund.processed` webhook reaches
-  `/api/payments/paystack/webhook` and the period comes off the member on its
-  own (orders refunded in full are marked Refunded the same way). The webhook
-  does not trust the payload's amount: it asks Paystack for the transaction and
-  every refund against it, and only a refund of the **whole** payment reverses
-  anything — a partial refund leaves the membership or order standing. The
-  "Refunded" button at `/admin/vip` does the same by hand, for when the webhook
-  is not set up. Neither sends money.
+- **Payment is confirmed by signed Worldpay settlement events**, checking
+  provider, amount, currency and reference before applying the period exactly
+  once. A browser return only shows pending confirmation. A receipt is emailed
+  with the new end date. Repeated starts reuse a pending checkout session.
+- **Refunds:** process the refund in the purchase's provider dashboard first,
+  then use "Refunded" at `/admin/vip` to record it and remove the period. That
+  button never sends money. Earlier Paystack purchases still support verified
+  `refund.processed` webhooks; partial refunds do not remove the membership.
 - **Complimentary VIP:** the master admin can give a customer 1 week – 1 year
   free from `/admin/vip` (for gifts or to put something right). It is recorded
   alongside payments as "Complimentary" and can be ended the same way.
@@ -492,30 +604,32 @@ read by the server for anything that affects a charge.
 
 ## Payments
 
-**Paystack** (cards + MTN MoMo + Telecel Cash + AirtelTigo Money), **Stripe**
-(international cards), and **PayPal** are wired. Provider credentials and
-webhook endpoints must be configured in the relevant dashboards.
+**Worldpay**, **Stripe**, and **PayPal** provide USD checkout when their
+credentials and verification hooks are configured. **Paystack** callbacks
+and refund handling remain for earlier GHS payments; new Paystack charges
+are disabled for this Ghana-based USD storefront.
 
-**Flow**: checkout creates a `PENDING` order → order page shows "Pay now" →
-that calls `/api/payments/{provider}/initialize` (or `create-session` for
-Stripe), which only ever takes an `orderId` → provider hosts the actual
-payment page (card entry, MoMo prompt, etc. — none of that ever touches our
-server) → user is redirected back → we independently re-verify with the
-provider before marking anything paid.
+**Flow**: checkout creates a `PENDING` order → immediately starts the selected
+provider using the stored `orderId` → provider hosts the
+card or wallet page → user is redirected back → a provider API check or
+authenticated notification confirms the stored amount and currency.
+If payment cannot open, the saved order page offers "Pay now" to resume it.
 
 **The rule that matters most here**: an order is marked `PAID` in exactly one
 place — `src/lib/payments/markOrderPaid.ts` — and it is only ever called
-after a **server-to-server** call to the provider confirms success, never
+after a provider API check or authenticated webhook confirms success, never
 because the client said so:
 
 - **Paystack**: both the callback (`/api/payments/paystack/callback`, where the browser lands after paying) and the webhook (`/api/payments/paystack/webhook`, called directly by Paystack) independently call Paystack's own `verify/:reference` endpoint before trusting anything. The webhook additionally requires a valid `x-paystack-signature` (HMAC-SHA512 over the raw request body, compared with a timing-safe check) before it even looks at the payload.
-- **Stripe**: the webhook uses Stripe's SDK (`stripe.webhooks.constructEvent`) to verify the signature — this is the only way Stripe payloads are ever trusted, and only `checkout.session.completed` with `payment_status: "paid"` triggers anything.
+- **Stripe**: the webhook uses Stripe's SDK (`stripe.webhooks.constructEvent`) to verify the signature. `checkout.session.completed` and `checkout.session.async_payment_succeeded` confirm only sessions with `payment_status: "paid"`. Late payments are recorded for review, and unsuccessful application returns an error so Stripe can retry.
+- **Worldpay**: `Event-Signature` authenticates the raw settlement notification before confirming the exact reference, amount, currency, and provider. Late captures are recorded for review rather than fulfilling released stock.
 - **Amount re-check**: `markOrderPaid` refuses to mark an order paid if the provider-confirmed amount/currency doesn't match what's stored on the order — even a correctly-signed webhook can't pay off an order for the wrong amount.
 - **Idempotent**: safe to call twice (webhook retries, plus a user landing on the callback URL after the webhook already fired) — an already-`PAID` order is a no-op.
 
 Set up in your provider dashboards once you have real keys:
+
 - Paystack: webhook URL → `https://yourdomain.com/api/payments/paystack/webhook`
-- Stripe: webhook URL → `https://yourdomain.com/api/payments/stripe/webhook`, subscribed to `checkout.session.completed`
+- Stripe: webhook URL → `https://yourdomain.com/api/payments/stripe/webhook`, Snapshot payloads, subscribed to `checkout.session.completed` and `checkout.session.async_payment_succeeded`
 
 ## Order tracking
 
@@ -560,7 +674,9 @@ set.
 
 ## Operational notes
 
-- Pending orders reserve stock for 30 minutes. Requests opportunistically
+- Pending orders initially reserve stock for 30 minutes. Starting a Stripe
+  link aligns that reservation with the session's expiry plus one minute.
+  Requests opportunistically
   release expired reservations and return the quantities to inventory. A
   scheduled request to a checkout or payment endpoint is recommended for
   timely cleanup even during quiet periods.
@@ -595,7 +711,8 @@ typo in a tracking number does not send a second "on its way" email.
 
 ## Scheduled stock release
 
-Checkout reserves stock for 30 minutes so two people cannot buy the last item
+Checkout initially reserves stock for 30 minutes, with Stripe reservations
+aligned to the hosted session's expiry, so two people cannot buy the last item
 while one is still on a payment page. Releasing it used to be opportunistic —
 it happened when some other request touched checkout — so a quiet night left
 stock locked behind orders nobody was going to pay for.

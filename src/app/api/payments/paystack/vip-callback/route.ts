@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   try {
     const verified = await verifyTransaction(reference);
     if (verified.status === "success") {
-      const result = await markVipPaid(purchaseId, verified.reference, verified.amount, verified.currency);
+      const result = await markVipPaid(purchaseId, verified.reference, verified.amount, verified.currency, "PAYSTACK");
       outcome = result.ok ? "welcome" : "problem";
     } else {
       outcome = "failed";

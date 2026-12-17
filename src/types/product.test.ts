@@ -31,6 +31,13 @@ function makeProduct(overrides: Partial<Product> = {}): Product {
 }
 
 describe("formatPrice", () => {
+  it("displays storefront prices in US dollars with exact cents", () => {
+    assert.equal(formatPrice(12000), "$120.00");
+    assert.equal(formatPrice(1, "USD"), "$0.01");
+    assert.equal(formatPrice(26690, "USD"), "$266.90");
+    assert.equal(formatPrice(100000, "USD"), "$1,000.00");
+  });
+
   /**
    * Money is stored in minor units (pesewas) precisely to avoid float
    * rounding. The one thing this function must never do is display the

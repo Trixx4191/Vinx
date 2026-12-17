@@ -5,6 +5,8 @@ import { authenticator } from "otplib";
 import { prisma } from "@/lib/prisma";
 import { isAdminRole } from "@/lib/roles";
 import { evaluateSession, type SessionUserRow } from "@/lib/sessionCheck";
+import { rateLimit } from "@/lib/rateLimit";
+import { clientIpKey } from "@/lib/clientIp";
 
 // Generic error message on purpose: never reveal whether the email or the
 // password was wrong. That distinction is exactly what account-enumeration
@@ -15,6 +17,17 @@ const INVALID_CREDENTIALS = "Invalid email or password";
 // distinction, since it only ever fires after the password already checked out.
 const TWO_FACTOR_REQUIRED = "2FA_REQUIRED";
 const INVALID_TWO_FACTOR = "Invalid authentication code";
+// Also watched for by the login page, to say "wait" rather than "wrong password".
+const TOO_MANY_ATTEMPTS = "TOO_MANY_ATTEMPTS";
+
+// Brute-force limits, counted on every attempt, successful or not. Per account
+// is the one that matters: it cannot be dodged by rotating IPs, and it is also
+// what caps guessing a 6-digit 2FA code, since each code try is another call
+// here. Per IP slows one machine spraying many accounts. 2FA logins take two
+// calls (password, then password + code), which the account limit allows for.
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const LOGIN_LIMIT_PER_ACCOUNT = 10;
+const LOGIN_LIMIT_PER_IP = 50;
 
 export const authOptions: NextAuthOptions = {
   session: {
@@ -32,13 +45,30 @@ export const authOptions: NextAuthOptions = {
         password: { label: "Password", type: "password" },
         code: { label: "2FA code", type: "text" }
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.password) {
           throw new Error(INVALID_CREDENTIALS);
         }
 
+        const email = credentials.email.toLowerCase().trim();
+
+        // Checked before the database or bcrypt, so a flood of guesses costs
+        // the attacker a 429-equivalent, not us a hash per request. Both
+        // buckets are always counted, so neither can be probed separately.
+        const ip = clientIpKey((name) => {
+          const value = req?.headers?.[name];
+          return typeof value === "string" ? value : undefined;
+        });
+        const [perAccount, perIp] = await Promise.all([
+          rateLimit(`login:account:${email}`, LOGIN_LIMIT_PER_ACCOUNT, LOGIN_WINDOW_MS),
+          rateLimit(`login:ip:${ip}`, LOGIN_LIMIT_PER_IP, LOGIN_WINDOW_MS)
+        ]);
+        if (!perAccount.ok || !perIp.ok) {
+          throw new Error(TOO_MANY_ATTEMPTS);
+        }
+
         const user = await prisma.user.findUnique({
-          where: { email: credentials.email.toLowerCase().trim() }
+          where: { email }
         });
 
         // Run bcrypt.compare even when no user exists, against a dummy hash,

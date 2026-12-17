@@ -26,6 +26,19 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
 
   return (
     <div className="grid gap-8 md:grid-cols-2">
+      {order.paymentReviewRequired && (
+        <section role="alert" className="border-l-2 border-vienna-red bg-white p-5 md:col-span-2">
+          <h2 className="admin-panel-title text-vienna-red">Payment review required</h2>
+          <p className="mt-3 text-sm leading-relaxed text-soft-600">
+            Worldpay reported a payment after this order stopped accepting payment. Its inventory reservation may
+            have ended. Verify the payment and reconcile available stock before fulfillment, or issue a refund
+            through Worldpay. Record the outcome in the order notes, then mark Paid or Refunded to clear this review.
+          </p>
+          <p className="mt-3 break-all text-sm text-soft-600">
+            Payment reference: {order.paymentRef ?? "Not available"}
+          </p>
+        </section>
+      )}
       <div>
         <p className="admin-kicker">Fulfillment / order</p>
         <h1 className="mb-2 type-d3 mt-2 text-soft-800">#{order.id.slice(0, 8)}</h1>

@@ -1,6 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { sendEmail, type EmailResult } from "@/lib/email/send";
-import { orderConfirmationEmail, orderShippedEmail, type OrderEmailData, vipReceiptEmail } from "@/lib/email/templates";
+import {
+  orderConfirmationEmail,
+  orderShippedEmail,
+  passwordChangedEmail,
+  passwordResetEmail,
+  type OrderEmailData,
+  vipReceiptEmail
+} from "@/lib/email/templates";
 
 /**
  * Order emails: load what a template needs, render it, send it.
@@ -11,7 +18,7 @@ import { orderConfirmationEmail, orderShippedEmail, type OrderEmailData, vipRece
  * must not be undone because a notification could not be produced.
  */
 
-function siteUrl(): string {
+export function siteUrl(): string {
   return (process.env.NEXTAUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
 }
 
@@ -127,6 +134,39 @@ export async function sendVipReceipt(purchaseId: string): Promise<EmailResult> {
     });
   } catch (error) {
     console.error(`[email] VIP receipt for ${purchaseId} failed:`, error);
+    return { sent: false, reason: "failed" };
+  }
+}
+
+/** The "forgot password" link. The raw token goes into the URL and nowhere else. */
+export async function sendPasswordReset(
+  user: { email: string; name: string | null },
+  token: string,
+  expiresInMinutes: number
+): Promise<EmailResult> {
+  try {
+    const resetUrl = `${siteUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+    return await sendEmail({
+      to: user.email,
+      ...passwordResetEmail({ customerName: user.name, resetUrl, expiresInMinutes, siteUrl: siteUrl() })
+    });
+  } catch (error) {
+    console.error("[email] password reset email failed:", error);
+    return { sent: false, reason: "failed" };
+  }
+}
+
+/**
+ * Tells the owner their password changed. Sent after the change has committed,
+ * so a mail failure never undoes it.
+ */
+export async function sendPasswordChanged(userId: string): Promise<EmailResult> {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, name: true } });
+    if (!user) return { sent: false, reason: "failed", detail: "user not found" };
+    return await sendEmail({ to: user.email, ...passwordChangedEmail({ customerName: user.name, siteUrl: siteUrl() }) });
+  } catch (error) {
+    console.error(`[email] password-changed notice for ${userId} failed:`, error);
     return { sent: false, reason: "failed" };
   }
 }

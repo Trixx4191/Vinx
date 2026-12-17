@@ -1,5 +1,5 @@
 // Vinx - Database schema
-// Money is stored in minor units (pesewas/cents) as Int to avoid float rounding errors.
+// New prices/charges use USD cents. Historical records keep their currency.
 
 generator client {
   provider = "prisma-client-js"
@@ -32,6 +32,7 @@ enum PaymentProvider {
   STRIPE
   PAYPAL
   PAYSTACK // handles MTN MoMo, Telecel Cash, AirtelTigo Money, and cards
+  WORLDPAY
 }
 
 model User {
@@ -69,8 +70,24 @@ model User {
   orders            Order[]
   addresses         Address[]
   auditLogs         AdminAuditLog[]
+  passwordResets    PasswordResetToken[]
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
+}
+
+// A "forgot password" link. Only the SHA-256 of the token is stored: the token
+// itself exists in the email and nowhere else, so a database leak does not hand
+// out working reset links. Single use, short lived.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
 }
 
 // Every admin action gets a row here: who did what, to what, and when.
@@ -115,7 +132,7 @@ model Product {
   description   String
   material      String
   price         Int              // minor units
-  currency      String           @default("GHS")
+  currency      String           @default("USD")
   categoryId    String
   category      Category         @relation(fields: [categoryId], references: [id])
   frontImageUrl String
@@ -154,7 +171,10 @@ model VipPurchase {
   /// Minor units, snapshotted at checkout. What Paystack confirms must equal
   /// this, or the purchase is refused — same rule as orders.
   amount      Int
-  currency    String   @default("GHS")
+  currency    String   @default("USD")
+  paymentProvider PaymentProvider @default(PAYSTACK)
+  paymentCheckoutUrl String?
+  paymentExpiresAt DateTime?
   periodDays  Int
   status      String   @default("PENDING")
   paymentRef  String?  @unique
@@ -281,8 +301,10 @@ model Order {
   status            OrderStatus        @default(PENDING)
   paymentProvider   PaymentProvider
   paymentRef        String?            // provider's transaction reference, never raw card data
+  paymentCheckoutUrl String?           // reusable hosted session; never contains card data
+  paymentReviewRequired Boolean        @default(false) // captured after stock reservation ended
   totalAmount       Int                // minor units
-  currency          String             @default("GHS")
+  currency          String             @default("USD")
   paymentExpiresAt   DateTime?
   carrier           String?            // e.g. DHL, Speedaf, local courier name
   trackingNumber    String?

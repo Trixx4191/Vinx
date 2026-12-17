@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import type { NextRequest } from "next/server";
 import { isAdminRole } from "@/lib/roles";
+import { clientIp } from "@/lib/clientIp";
 
 // Optional IP allowlist for /admin, on top of everything else. If
 // ADMIN_IP_ALLOWLIST is unset, this check is skipped entirely (useful for
@@ -12,8 +13,9 @@ function isAllowedAdminIp(req: NextRequest): boolean {
   if (!allowlist) return true; // not configured — don't block anyone
 
   const ips = allowlist.split(",").map((ip) => ip.trim());
-  const forwardedFor = req.headers.get("x-forwarded-for");
-  const requestIp = forwardedFor?.split(",")[0]?.trim();
+  // Never the first X-Forwarded-For entry: the client writes that one, so
+  // anyone could claim an allowlisted address. See src/lib/clientIp.ts.
+  const requestIp = clientIp((name) => req.headers.get(name));
 
   return !!requestIp && ips.includes(requestIp);
 }

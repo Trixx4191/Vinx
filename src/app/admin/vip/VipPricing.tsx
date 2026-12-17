@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 /** "50" or "50.00" → "5000". Returns null for anything that is not a money amount. */
 function toMinorUnits(major: string): string | null {
@@ -34,7 +35,7 @@ export default function VipPricing({ month, year }: { month: number | null; year
     const res = await fetch("/api/admin/settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ vipPriceMonth, vipPriceYear })
+      body: JSON.stringify({ vipPriceMonth, vipPriceYear, vipPriceCurrency: STORE_CURRENCY })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -51,15 +52,15 @@ export default function VipPricing({ month, year }: { month: number | null; year
       <p className="admin-kicker">Prices</p>
       <p className="mt-2 max-w-xl text-sm text-soft-500">
         Leave a price empty to stop selling that plan. With both empty, VIP shows as &ldquo;opening soon&rdquo;
-        and nobody can buy it. Changing a price never affects time people have already paid for.
+        and nobody can buy it. Prices are charged in US dollars. Changing a price never affects time people have already paid for.
       </p>
       <div className="mt-5 grid gap-5 sm:grid-cols-2">
         <label className="block">
-          <span className="field-label">1 month (GHS)</span>
+          <span className="field-label">1 month ({STORE_CURRENCY})</span>
           <input inputMode="decimal" value={monthText} onChange={(e) => setMonthText(e.target.value)} placeholder="Not for sale" className="input-soft" />
         </label>
         <label className="block">
-          <span className="field-label">1 year (GHS)</span>
+          <span className="field-label">1 year ({STORE_CURRENCY})</span>
           <input inputMode="decimal" value={yearText} onChange={(e) => setYearText(e.target.value)} placeholder="Not for sale" className="input-soft" />
         </label>
       </div>

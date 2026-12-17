@@ -7,6 +7,8 @@ import {
   vipReceiptEmail,
   vipExpiringEmail,
   vipDropOpenEmail,
+  passwordResetEmail,
+  passwordChangedEmail,
   type OrderEmailData
 } from "@/lib/email/templates";
 
@@ -215,5 +217,38 @@ describe("vipDropOpenEmail", () => {
   it("escapes product names", () => {
     const email = vipDropOpenEmail({ customerName: null, products: [{ ...product, name: "<script>x</script>" }], siteUrl: "https://x.co" });
     assert.ok(!email.html.includes("<script>x"));
+  });
+});
+
+describe("passwordResetEmail", () => {
+  const data = {
+    customerName: "Ama <b>",
+    resetUrl: "https://vinx.example/reset-password?token=abc_DEF-123",
+    expiresInMinutes: 30,
+    siteUrl: "https://vinx.example"
+  };
+
+  it("carries the reset link and its lifetime in both parts", () => {
+    const email = passwordResetEmail(data);
+    assert.match(email.subject, /reset/i);
+    for (const part of [email.html, email.text]) {
+      assert.ok(part.includes(data.resetUrl), "link missing");
+      assert.ok(part.includes("30 minutes"), "lifetime missing");
+    }
+  });
+
+  it("escapes the customer's name in the HTML", () => {
+    const email = passwordResetEmail(data);
+    assert.ok(!email.html.includes("Ama <b>"));
+    assert.ok(email.html.includes("Ama &lt;b&gt;"));
+  });
+});
+
+describe("passwordChangedEmail", () => {
+  it("warns the owner and points at a reset", () => {
+    const email = passwordChangedEmail({ customerName: null, siteUrl: "https://vinx.example" });
+    assert.match(email.subject, /changed/i);
+    assert.ok(email.text.includes("https://vinx.example/forgot-password"));
+    assert.ok(email.text.startsWith("Your password was changed"));
   });
 });
